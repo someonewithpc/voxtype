@@ -721,7 +721,7 @@ pub(crate) fn resolve_model_path_in(
 }
 
 /// Calculate audio_ctx parameter for short clips (≤22.5s).
-/// Formula: max(duration_seconds * 50 + 128, 768), rounded up to multiple of 8
+/// Formula: max(duration_seconds * 50 + 128, 768), rounded up to multiple of 256
 ///
 /// This optimization reduces transcription time for short recordings by
 /// telling Whisper to use a smaller context window proportional to the
@@ -730,15 +730,18 @@ pub(crate) fn resolve_model_path_in(
 /// The conservative formula includes:
 /// - Increased padding (128 instead of 64) for stability
 /// - Minimum threshold of 768 (~15s context): at 384, clips under 5s lost words
-/// - Alignment to multiple of 8 for GPU backend compatibility (Metal, Vulkan)
+/// - Alignment to a multiple of 256: with flash attention, whisper.cpp pads
+///   the attention K/V to 256 rows, writes only audio_ctx of them and passes
+///   no mask, so the decoder reads the rest. A reused state holds earlier
+///   transcriptions there, which turns clips into gibberish
+///   (ggml-org/whisper.cpp#3941)
 fn calculate_audio_ctx(duration_secs: f32) -> Option<i32> {
     const MIN_AUDIO_CTX: i32 = 768; // ~15s minimum context
 
     if duration_secs <= 22.5 {
         let raw_ctx = (duration_secs * 50.0) as i32 + 128;
         let bounded_ctx = raw_ctx.max(MIN_AUDIO_CTX);
-        // Round up to next multiple of 8 for GPU backend alignment
-        let aligned_ctx = (bounded_ctx + 7) / 8 * 8;
+        let aligned_ctx = (bounded_ctx + 255) / 256 * 256;
         Some(aligned_ctx)
     } else {
         None
@@ -1197,7 +1200,7 @@ mod tests {
 
     #[test]
     fn test_calculate_audio_ctx_short_clips() {
-        // Short clips use minimum threshold (768), aligned to 8
+        // Short clips use minimum threshold (768), aligned to 256
         // 1s: max(50 + 128, 768) = 768, already aligned
         assert_eq!(calculate_audio_ctx(1.0), Some(768));
 
@@ -1207,8 +1210,11 @@ mod tests {
         // 10s: max(500 + 128, 768) = 768, already aligned
         assert_eq!(calculate_audio_ctx(10.0), Some(768));
 
-        // At threshold: max(1125 + 128, 768) = 1253, aligned to 1256
-        assert_eq!(calculate_audio_ctx(22.5), Some(1256));
+        // 13s: max(650 + 128, 768) = 778, aligned to 1024
+        assert_eq!(calculate_audio_ctx(13.0), Some(1024));
+
+        // At threshold: max(1125 + 128, 768) = 1253, aligned to 1280
+        assert_eq!(calculate_audio_ctx(22.5), Some(1280));
     }
 
     #[test]
@@ -1254,13 +1260,13 @@ mod tests {
 
     #[test]
     fn test_audio_ctx_alignment() {
-        // Verify all results are aligned to multiple of 8 for GPU compatibility
+        // Flash attention leaves padding up to a multiple of 256 unmasked
         for duration in [1.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 22.5] {
             if let Some(ctx) = calculate_audio_ctx(duration) {
                 assert_eq!(
-                    ctx % 8,
+                    ctx % 256,
                     0,
-                    "audio_ctx {} for {}s should be aligned to 8",
+                    "audio_ctx {} for {}s should be aligned to 256",
                     ctx,
                     duration
                 );
