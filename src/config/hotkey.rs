@@ -75,7 +75,7 @@ pub struct HotkeyConfig {
     #[serde(default)]
     pub profile_modifiers: HashMap<String, String>,
 
-    /// Modifier keys that pick the Whisper language for one recording,
+    /// Modifier keys that pick the language for one recording,
     /// skipping language detection. Held when the hotkey goes down, or
     /// pressed any time before the recording stops.
     /// Example: { "RIGHTSHIFT" = "pt" }

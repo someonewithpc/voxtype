@@ -758,6 +758,16 @@ impl Inner {
             Ok(s) => s,
             Err(e) => return Ok(Err(e)),
         };
+        // Sessions are pooled, so a recording without a modifier has to put
+        // the configured language back.
+        let picked = super::whisper::language_override();
+        if let Err(e) = pick_language(picked.as_deref(), self.language.as_deref(), |l| {
+            session.set_language(l)
+        }) {
+            return Ok(Err(TranscribeError::InferenceFailed(format!(
+                "native engine session: {e}"
+            ))));
+        }
         let result = {
             let _phase = gpu
                 .as_deref()
@@ -872,6 +882,27 @@ fn timed_words(words: &[voxasr::Word]) -> Vec<TimedWord> {
             end_secs: w.t1_ms.max(w.t0_ms) as f32 / 1000.0,
         })
         .collect()
+}
+
+/// Set the language a `hotkey.language_modifiers` key picked, or the
+/// configured one when no key did or the model doesn't know that language.
+fn pick_language<E: std::fmt::Display>(
+    picked: Option<&str>,
+    configured: Option<&str>,
+    mut set: impl FnMut(Option<&str>) -> Result<(), E>,
+) -> Result<(), E> {
+    if let Some(lang) = picked {
+        match set(Some(lang)) {
+            Ok(()) => {
+                tracing::info!("Using language from hotkey modifier: {lang}");
+                return Ok(());
+            }
+            Err(e) => tracing::warn!(
+                "Cannot use language {lang:?} from the hotkey modifier: {e}; using the configured one"
+            ),
+        }
+    }
+    set(configured)
 }
 
 struct Lost {
@@ -1443,6 +1474,34 @@ mod tests {
             device: device.map(str::to_string),
             ..Default::default()
         }
+    }
+
+    /// The languages `pick_language` tries, on a model that knows en and pt.
+    fn languages_tried(picked: Option<&str>) -> Vec<Option<String>> {
+        let mut tried = Vec::new();
+        pick_language(picked, Some("en"), |l| {
+            tried.push(l.map(str::to_string));
+            match l {
+                Some("en" | "pt") => Ok(()),
+                _ => Err("unknown language"),
+            }
+        })
+        .unwrap();
+        tried
+    }
+
+    #[test]
+    fn a_picked_language_wins_over_the_configured_one() {
+        assert_eq!(languages_tried(Some("pt")), [Some("pt".to_string())]);
+        assert_eq!(languages_tried(None), [Some("en".to_string())]);
+    }
+
+    #[test]
+    fn a_language_the_model_lacks_falls_back_to_the_configured_one() {
+        assert_eq!(
+            languages_tried(Some("xx")),
+            [Some("xx".to_string()), Some("en".to_string())]
+        );
     }
 
     #[test]

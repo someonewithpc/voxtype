@@ -21,6 +21,11 @@ use whisper_rs::{
 /// `hotkey.language_modifiers`. Takes precedence over the configured language.
 pub static LANGUAGE_OVERRIDE: Mutex<Option<String>> = Mutex::new(None);
 
+/// The language a modifier picked for this recording, if any.
+pub fn language_override() -> Option<String> {
+    LANGUAGE_OVERRIDE.lock().ok().and_then(|g| g.clone())
+}
+
 /// What one Whisper decode asks for, as voxtype sets whisper.cpp's
 /// parameters: built once by [`WhisperFlow`] and mapped one to one onto
 /// each implementation's own parameters, so whisper-rs and the native
@@ -216,7 +221,7 @@ impl WhisperFlow {
             }
             known
         });
-        let override_language = LANGUAGE_OVERRIDE.lock().ok().and_then(|g| g.clone());
+        let override_language = language_override();
         let selected_language: Option<String> = if let Some(code) = requested {
             tracing::debug!("Using the language the request asked for: {}", code);
             Some(code.to_string())

@@ -773,11 +773,11 @@ post_process_command = "my-script.sh --formal"
 
 ### [hotkey.language_modifiers]
 
-**Type:** Table (key = modifier name, value = Whisper language code)
+**Type:** Table (key = modifier name, value = language code)
 **Default:** Empty (disabled)
 **Required:** No
 
-Maps modifier keys to languages. Hold a language modifier when the hotkey goes down, or press it at any point before the recording stops, and Whisper transcribes that recording in that language, skipping `[whisper] language` and auto-detection. The next recording goes back to the configured language unless the modifier is held again.
+Maps modifier keys to languages. Hold a language modifier when the hotkey goes down, or press it at any point before the recording stops, and Voxtype transcribes that recording in that language, skipping the engine's `language` setting and auto-detection. The next recording goes back to the configured language unless the modifier is held again.
 
 Pressing it during the recording is the useful part for bilingual users: start talking with the hotkey alone, realise it's going to be Portuguese, tap Right Shift.
 
@@ -794,7 +794,7 @@ RIGHTSHIFT = "pt"
 RIGHTALT = "de"
 ```
 
-**Note:** evdev hotkey detection only, and only the Whisper engine reads it. Other engines ignore it.
+**Note:** evdev hotkey detection only. Whisper reads it, and so do the GGUF models that take a language and run on the native engine (`runtime = "native"`): Cohere, SenseVoice and multilingual Nemotron. When the model doesn't know the language, Voxtype logs a warning and uses the configured one. Other engines ignore it.
 
 ---
 
